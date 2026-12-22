@@ -20,4 +20,4 @@ jobs:
       - name: Install and audit DagPipe dependencies only
         run: |
           python -m pip install pip-audit .
-          pip-audit --strict
+          # The candidate itself is not on PyPI yet. Keep its dependencies installed.\n          python -m pip uninstall -y dagpipe-core\n          pip-audit --strict
