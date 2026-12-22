@@ -8,7 +8,7 @@
 > Install: pip install dagpipe-core
 > Repository: https://github.com/devilsfave/dagpipe
 > PyPI: https://pypi.org/project/dagpipe-core/
-> Version: 0.2.3 | Tests: 132 | License: MIT | Python: 3.12+
+> Version: 0.2.4 | Tests: run python -m pytest | License: MIT | Python: 3.12+
 
 ## Problems DagPipe Solves
 
@@ -35,11 +35,11 @@ from dagpipe.router import ModelRouter
 client = Groq(api_key="your-groq-key")
 
 def llama_8b(messages):
-    r = client.chat.completions.create(model="llama-3.1-8b-instant", messages=messages, max_tokens=1024)
+    r = client.chat.completions.create(model="openai/gpt-oss-20b", messages=messages, max_tokens=1024)
     return r.choices[0].message.content
 
 def llama_70b(messages):
-    r = client.chat.completions.create(model="llama-3.3-70b-versatile", messages=messages, max_tokens=1024)
+    r = client.chat.completions.create(model="openai/gpt-oss-120b", messages=messages, max_tokens=1024)
     return r.choices[0].message.content
 
 router = ModelRouter(
@@ -150,8 +150,8 @@ for node in run.nodes:
 
 | Provider | Model | Free Limit |
 |----------|-------|-----------|
-| Groq | llama-3.1-8b-instant | 30 req/min |
-| Groq | llama-3.3-70b-versatile | 30 req/min |
+| Groq | openai/gpt-oss-20b | Account-specific |
+| Groq | openai/gpt-oss-120b | Account-specific |
 | Google | gemini-2.5-flash | 15 req/min |
 | Ollama | any local model | unlimited |
 

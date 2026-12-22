@@ -20,14 +20,14 @@ def test_fallback_when_offline(temp_cache_dir: Path) -> None:
         reg = ModelRegistry(groq_api_key="sk-test", cache_dir=temp_cache_dir, auto_refresh=True)
         # Should not raise exception
         models = reg.get_available_models("groq")
-        assert "llama-3.1-8b-instant" in models
+        assert "openai/gpt-oss-20b" in models
 
 def test_model_validation_success(temp_cache_dir: Path) -> None:
     """Validate model returns model_id when available."""
     # We don't even need to mock if it's in the fallback list, but let's mock it
     mock_response = MagicMock()
     mock_response.read.return_value = json.dumps({
-        "data": [{"id": "llama-test-model"}, {"id": "llama-3.1-8b-instant"}]
+        "data": [{"id": "llama-test-model"}, {"id": "openai/gpt-oss-20b"}]
     }).encode("utf-8")
     mock_response.__enter__.return_value = mock_response
     

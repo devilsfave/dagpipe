@@ -21,12 +21,16 @@ from pathlib import Path
 # Model strings that are confirmed retired and must not appear in any file.
 # Format: ("model_string", "replacement", "retired_date")
 RETIRED_MODELS = [
+    # Groq free/developer-tier retirements (enterprise contracts may differ).
+    ("llama-3.3-70b-versatile", "openai/gpt-oss-120b", "2026-08-16"),
+    ("llama-3.1-8b-instant", "openai/gpt-oss-20b", "2026-08-16"),
+    ("meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-120b", "2026-07-17"),
     ("gemini-2.0-flash-exp", "gemini-2.5-flash", "2026-03-03"),
     ("gemini-2.0-flash", "gemini-2.5-flash", "2026-03-03"),
     ("gemini-1.5-flash", "gemini-2.5-flash", "2025-09-01"),
     ("gemini-1.5-pro", "gemini-2.5-pro", "2025-09-01"),
-    ("llama3-70b-8192", "llama-3.3-70b-versatile", "2025-06-01"),
-    ("llama3-8b-8192", "llama-3.1-8b-instant", "2025-06-01"),
+    ("llama3-70b-8192", "openai/gpt-oss-120b", "2025-06-01"),
+    ("llama3-8b-8192", "openai/gpt-oss-20b", "2025-06-01"),
 ]
 
 # Deprecated API calls that must not appear in user-facing files
@@ -43,7 +47,7 @@ OUTDATED_REFERENCES = [
 ]
 
 # File extensions to scan
-SCAN_EXTENSIONS = {".py", ".md", ".yaml", ".yml", ".txt", ".rst"}
+SCAN_EXTENSIONS = {".py", ".md", ".yaml", ".yml", ".txt", ".rst", ".ts", ".json"}
 
 # Paths to always skip (never scan these)
 SKIP_PATHS = {

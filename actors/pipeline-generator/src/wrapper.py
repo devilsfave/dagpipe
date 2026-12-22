@@ -33,7 +33,7 @@ def main():
         from dagpipe.registry import ModelRegistry
         model_reg = ModelRegistry(groq_api_key=api_key)
         # Use the exact same string from registry.py _FALLBACK_MODELS
-        resolved_model = model_reg.validate_model("llama-3.3-70b-versatile", provider="groq")
+        resolved_model = model_reg.validate_model("openai/gpt-oss-120b", provider="groq")
         
         client = Groq(api_key=api_key)
         

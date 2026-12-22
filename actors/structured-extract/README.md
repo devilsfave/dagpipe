@@ -33,7 +33,7 @@ pip install dagpipe-core
 | `url` | string | ✅ | — | Page to scrape |
 | `output_schema` | object | ✅ | — | JSON Schema defining the data to extract |
 | `groq_api_key` | string | ✅ | — | API key (Groq, OpenAI, Together AI, etc.) |
-| `model` | string | ❌ | `llama-3.3-70b-versatile` | Model name |
+| `model` | string | ❌ | `openai/gpt-oss-120b` | Model name |
 | `base_url` | string | ❌ | Groq endpoint | For OpenAI-compatible providers |
 
 ---
@@ -69,7 +69,7 @@ pip install dagpipe-core
         "score": 312,
         "url": "https://github.com/devilsfave/dagpipe"
     },
-    "model": "llama-3.3-70b-versatile",
+    "model": "openai/gpt-oss-120b",
     "attempts": 1
 }
 ```
@@ -111,7 +111,7 @@ Get a free API key at [console.groq.com](https://console.groq.com/).
         "description": "The best widget on the market.",
         "in_stock": true
     },
-    "model": "llama-3.3-70b-versatile",
+    "model": "openai/gpt-oss-120b",
     "attempts": 1
 }
 ```

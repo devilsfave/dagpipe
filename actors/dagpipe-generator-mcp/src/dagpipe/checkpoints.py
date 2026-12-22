@@ -6,6 +6,8 @@ On resume, completed nodes are skipped — never restart from scratch.
 Checkpoints stored in: {checkpoint_dir}/{node_id}.json
 """
 import json
+import os
+import tempfile
 from pathlib import Path
 
 _DEFAULT_CHECKPOINT_DIR = Path(".dagpipe/checkpoints")
@@ -16,7 +18,38 @@ def _checkpoint_path(
     directory: Path = _DEFAULT_CHECKPOINT_DIR,
 ) -> Path:
     """Return the checkpoint file path for a node."""
-    return directory / f"{node_id}.json"
+    return _node_path(node_id, directory, ".json")
+
+
+def _node_path(node_id: str, directory: Path, suffix: str) -> Path:
+    """Keep node-derived filenames inside the checkpoint directory."""
+    if (not isinstance(node_id, str) or not node_id or node_id in {".", ".."}
+            or any(c in node_id for c in ("/", "\\", "\x00", ":"))
+            or node_id.endswith((".failed", ".override"))):
+        raise ValueError(f"Invalid checkpoint node ID: {node_id!r}")
+    return Path(directory) / f"{node_id}{suffix}"
+
+
+def _atomic_write(path: Path, content: str) -> None:
+    """Replace a complete file atomically; preserve the previous file on failure."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=".dagpipe-", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def _read_json_dict(path: Path) -> dict | None:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def checkpoint(
@@ -31,12 +64,8 @@ def checkpoint(
         output: Validated output dict (already passed Pydantic schema)
         directory: Directory to store checkpoint files
     """
-    directory.mkdir(parents=True, exist_ok=True)
     path = _checkpoint_path(node_id, directory)
-    path.write_text(
-        json.dumps(output, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    _atomic_write(path, json.dumps(output, indent=2, ensure_ascii=False))
 
 
 def restore(
@@ -53,12 +82,7 @@ def restore(
         Output dict if checkpoint exists, None otherwise.
     """
     path = _checkpoint_path(node_id, directory)
-    if not path.exists():
-        return None
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, OSError):
-        return None
+    return _read_json_dict(path)
 
 
 def checkpoint_exists(

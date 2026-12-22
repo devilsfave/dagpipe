@@ -91,6 +91,38 @@ pip install dagpipe-core
 
 ---
 
+## What's New in v0.2.4
+
+- Rebuild inconsistent checkpoint sets before execution, including stale upstream results.
+- Write checkpoints atomically and reject unsafe or duplicate node identifiers.
+- Ship an installable local stdio MCP server for MCP clients.
+- Migrate Groq defaults to GPT-OSS 20B and 120B; actual quotas depend on your provider plan.
+
+### Local MCP installation (v0.2.4)
+
+Install the package in your Python environment, then configure a local MCP client
+to run `dagpipe-mcp` (or `python -m dagpipe.mcp_server`). For example:
+
+```json
+{
+  "mcpServers": {
+    "dagpipe": {
+      "command": "dagpipe-mcp",
+      "env": {
+        "GROQ_API_KEY": "YOUR_API_KEY",
+        "DAGPIPE_GROQ_MODEL": "openai/gpt-oss-120b"
+      }
+    }
+  }
+}
+```
+
+Use the full executable path if your desktop client does not inherit PATH.
+Keep credentials private and inspect generated Python before running it.
+Use a separate checkpoint directory or `fresh=True` when changing workflow inputs.
+Node IDs must be unique and must not contain path separators, reserved suffixes, or collide with initial-state keys.
+The generator writes its ZIP to a local temporary directory, not a cloud storage service.
+
 ## What's New in v0.2.3
 
 **v0.2.3** adds the official MCP Registry metadata and identifier to the package repository, enabling one-click discovery on the official MCP Registry.
@@ -184,7 +216,7 @@ from google.genai import Client
 groq_client = groq.Groq()
 def llama33_70b(messages):
     return groq_client.chat.completions.create(
-        model="llama-3.3-70b-versatile", messages=messages
+        model="openai/gpt-oss-120b", messages=messages
     ).choices[0].message.content
 
 gemini_client = Client()
@@ -352,7 +384,7 @@ from dagpipe.registry import ModelRegistry
 
 registry = ModelRegistry()
 available = registry.list_available()   # live model list
-cost = registry.get_cost("llama-3.3-70b-versatile")  # per-token pricing
+cost = registry.get_cost("openai/gpt-oss-120b")  # per-token pricing
 ```
 
 ---
@@ -383,8 +415,8 @@ DagPipe is designed to run entirely on free tiers:
 
 | Provider | Model | Free Tier |
 |---|---|---|
-| Groq | Llama 3.3 70B | 30 req/min |
-| Groq | Llama 3.1 8B | 30 req/min |
+| Groq | GPT-OSS 120B | Account-specific |
+| Groq | GPT-OSS 20B | Account-specific |
 | Google | Gemini 2.5 Flash | 10 req/min |
 | Google | Gemini 2.5 Flash-Lite | 15 req/min |
 | Modal | Any 7B model | $30/month free credits |
@@ -503,7 +535,7 @@ Phase 3: V2 - Router + Registry + MCP   █████████████�
 Phase 4: Parallel Execution (asyncio)   ░░░░░░░░░░░░░░░░░░░░  ROADMAP  (v0.3.0)
 ```
 
-**Test coverage:** 132 tests · 5 modules · 0 regressions · Python 3.12 + 3.13
+**Tests:** run `python -m pytest tests/` to verify the current checkout.
 
 ---
 

@@ -50,7 +50,7 @@ def generate_pipeline(description: str) -> dict:
         from dagpipe.registry import ModelRegistry
         model_reg = ModelRegistry(groq_api_key=api_key)
         # Use the exact same string from registry.py _FALLBACK_MODELS
-        model = model_reg.validate_model("llama-3.3-70b-versatile", provider="groq")
+        model = model_reg.validate_model("openai/gpt-oss-120b", provider="groq")
     
     try:
         client = Groq(api_key=api_key)
@@ -62,8 +62,8 @@ def generate_pipeline(description: str) -> dict:
                 temperature=0,
             )
             return resp.choices[0].message.content
-        out_dir = Path("/tmp/generated_pipelines")
-        out_dir.mkdir(parents=True, exist_ok=True)
+        import tempfile
+        out_dir = Path(tempfile.mkdtemp(prefix="dagpipe-actor-"))
         clean_desc = "".join(
             c if c.isalnum() else "_" for c in description[:15]
         ).strip("_")
@@ -107,12 +107,10 @@ async def mcp_config_handler(request):
                 "type": "string",
                 "title": "Groq Model",
                 "description": "Groq model to use for generation",
-                "default": "llama-3.3-70b-versatile",
+                "default": "openai/gpt-oss-120b",
                 "enum": [
-                    "llama-3.3-70b-versatile",
-                    "llama-3.1-8b-instant",
-                    "mixtral-8x7b-32768",
-                    "gemma2-9b-it"
+                    "openai/gpt-oss-120b",
+                    "openai/gpt-oss-20b"
                 ]
             },
             "debugMode": {

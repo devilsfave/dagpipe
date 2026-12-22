@@ -210,7 +210,7 @@ describe('bulk URL processing', () => {
             const responses = [`{"name":"Product from ${entry.url}","price":${10 + results.length * 10}}`];
             const { extracted, attempts } = await simulateExtraction(PRODUCT_SCHEMA, responses);
 
-            const result = { url: entry.url, extracted, model: 'llama-3.3-70b-versatile', attempts };
+            const result = { url: entry.url, extracted, model: 'openai/gpt-oss-120b', attempts };
             results.push(result);
             mockPushData(result);
             mockCharge({ eventName: 'extraction' });
