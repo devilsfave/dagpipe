@@ -1,5 +1,5 @@
 name: dagpipe-generator
-description: "Generate crash-proof Python LLM pipelines from plain English. DagPipe reliability layer — crash recovery, schema validation, cost routing. Powered by Groq & LLaMA-3."
+description: "Generate crash-proof Python LLM pipelines from plain English. DagPipe reliability layer — crash recovery, schema validation, cost routing. Powered by Groq."
 type: remote
 url: https://gastronomic-desk--dagpipe-generator-mcp.apify.actor/mcp
 tags:
@@ -27,12 +27,10 @@ startCommand:
         type: string
         title: "Groq Model"
         description: "Groq model to use for generation"
-        default: "llama-3.3-70b-versatile"
+        default: "openai/gpt-oss-120b"
         enum:
-          - "llama-3.3-70b-versatile"
-          - "llama-3.1-8b-instant"
-          - "mixtral-8x7b-32768"
-          - "gemma2-9b-it"
+          - "openai/gpt-oss-120b"
+          - "openai/gpt-oss-20b"
       debugMode:
         type: boolean
         title: "Debug Mode"
@@ -40,5 +38,5 @@ startCommand:
         default: false
   exampleConfig:
     groqApiKey: "gsk_example1234567890abcdef"
-    groqModel: "llama-3.3-70b-versatile"
+    groqModel: "openai/gpt-oss-120b"
     debugMode: false

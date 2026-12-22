@@ -43,7 +43,7 @@ client = Groq(api_key=api_key)
 def call_groq_8b(messages: list[dict[str, str]], **kwargs: Any) -> str:
     """Call Groq Llama 3.1 8B — fast, low-cost, good for simple tasks."""
     response = client.chat.completions.create(
-        model="llama-3.1-8b-instant",
+        model="openai/gpt-oss-20b",
         messages=messages,
         temperature=0.7,
         max_tokens=2048,
@@ -54,7 +54,7 @@ def call_groq_8b(messages: list[dict[str, str]], **kwargs: Any) -> str:
 def call_groq_70b(messages: list[dict[str, str]], **kwargs: Any) -> str:
     """Call Groq Llama 3.3 70B — slower but higher quality for complex tasks."""
     response = client.chat.completions.create(
-        model="llama-3.3-70b-versatile",
+        model="openai/gpt-oss-120b",
         messages=messages,
         temperature=0.7,
         max_tokens=4096,

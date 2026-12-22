@@ -51,11 +51,15 @@ from uuid import uuid4
 from pydantic import BaseModel
 
 from .checkpoints import (
+    _atomic_write,
+    _node_path,
+    _read_json_dict,
     checkpoint,
     checkpoint_exists,
     clear_checkpoints,
     restore,
 )
+from .registry import ModelRegistry
 from .router import ModelRouter
 
 
@@ -65,11 +69,9 @@ from .router import ModelRouter
 # ─────────────────────────────────────────────────────────────────────────────
 
 _DEFAULT_TOKEN_PRICING_USD_PER_1K: dict[str, float] = {
-    # Groq
-    "llama-3.3-70b-versatile": 0.00059,
-    "llama-3.1-70b-versatile": 0.00059,
-    "llama-3.1-8b-instant": 0.00005,
-    "llama-3.1-8b-instant": 0.00005,
+    # Groq published input prices (USD per 1K tokens; estimates only)
+    "openai/gpt-oss-120b": 0.00033,
+    "openai/gpt-oss-20b": 0.00017,
     # Google (free tier)
     "gemini-2.5-flash": 0.0,
     "gemini-2.5-flash": 0.0,
@@ -164,7 +166,7 @@ class FilesystemCheckpoint(CheckpointStorage):
     """Default checkpoint backend — wraps checkpoints.py. Backward compatible."""
 
     def __init__(self, directory: Path | str) -> None:
-        self._dir = directory
+        self._dir = Path(directory)
 
     def save(self, node_id: str, data: dict) -> None:
         checkpoint(node_id, data, self._dir)
@@ -183,35 +185,25 @@ class FilesystemCheckpoint(CheckpointStorage):
     def save_failed(self, node_id: str, data: dict) -> None:
         """Write dead letter queue entry for a failed node."""
         self._dir.mkdir(parents=True, exist_ok=True)
-        path = self._dir / f"{node_id}.failed.json"
-        path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        path = _node_path(node_id, self._dir, ".failed.json")
+        _atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False))
 
     def load_failed(self, node_id: str) -> dict | None:
-        path = self._dir / f"{node_id}.failed.json"
-        if not path.exists():
-            return None
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            return None
+        path = _node_path(node_id, self._dir, ".failed.json")
+        return _read_json_dict(path)
 
     def save_override(self, node_id: str, data: dict) -> None:
         """Write a manual override checkpoint for a failed node."""
         self._dir.mkdir(parents=True, exist_ok=True)
-        path = self._dir / f"{node_id}.override.json"
-        path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+        path = _node_path(node_id, self._dir, ".override.json")
+        _atomic_write(path, json.dumps(data, indent=2, ensure_ascii=False))
 
     def load_override(self, node_id: str) -> dict | None:
-        path = self._dir / f"{node_id}.override.json"
-        if not path.exists():
-            return None
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            return None
+        path = _node_path(node_id, self._dir, ".override.json")
+        return _read_json_dict(path)
 
     def get_consecutive_failures(self, node_id: str) -> int:
-        path = self._dir / f"{node_id}.failures"
+        path = _node_path(node_id, self._dir, ".failures")
         if not path.exists():
             return 0
         try:
@@ -222,12 +214,12 @@ class FilesystemCheckpoint(CheckpointStorage):
     def increment_failures(self, node_id: str) -> int:
         self._dir.mkdir(parents=True, exist_ok=True)
         count = self.get_consecutive_failures(node_id) + 1
-        path = self._dir / f"{node_id}.failures"
-        path.write_text(str(count), encoding="utf-8")
+        path = _node_path(node_id, self._dir, ".failures")
+        _atomic_write(path, str(count))
         return count
 
     def reset_failures(self, node_id: str) -> None:
-        path = self._dir / f"{node_id}.failures"
+        path = _node_path(node_id, self._dir, ".failures")
         if path.exists():
             path.unlink()
 
@@ -348,6 +340,10 @@ def load_dag(config_path: Path) -> list[DAGNode]:
 def topological_sort(nodes: list[DAGNode]) -> list[DAGNode]:
     """Sort nodes in dependency order. Raises ValueError on cycles."""
     node_map: dict[str, DAGNode] = {n.id: n for n in nodes}
+    if len(node_map) != len(nodes):
+        raise ValueError("Duplicate DAG node IDs are not allowed")
+    for node in nodes:
+        _node_path(node.id, Path("."), ".json")
     visited: set[str] = set()
     visiting: set[str] = set()
     order: list[DAGNode] = []
@@ -410,12 +406,14 @@ class PipelineOrchestrator:
         checkpoint_dir: Path | None = None,       # DEPRECATED — use checkpoint_backend
         max_retries: int = 3,
         on_node_complete: Callable[..., Any] | None = None,
+        verbose: bool = False,
         # ── V2 new parameters (all optional, all default to safe values) ──────
         secrets: dict[str, Any] | None = None,
         isolate_context: bool = False,
         circuit_breaker_threshold: int | None = None,
         strict_checkpoint: bool = False,
         token_pricing: dict[str, float] | None = None,
+        model_registry: ModelRegistry | None = None,
     ) -> None:
         if isinstance(nodes, Path):
             self._raw_nodes = load_dag(nodes)
@@ -427,6 +425,7 @@ class PipelineOrchestrator:
         self.max_retries = max_retries
         self.router = router
         self.on_node_complete = on_node_complete
+        self._verbose = verbose
 
         # V2 options
         self._secrets: dict[str, Any] = secrets or {}
@@ -434,6 +433,7 @@ class PipelineOrchestrator:
         self._circuit_threshold = circuit_breaker_threshold
         self._strict_checkpoint = strict_checkpoint
         self._token_pricing = token_pricing or _DEFAULT_TOKEN_PRICING_USD_PER_1K
+        self._model_registry = model_registry
 
         # Resolve checkpoint backend
         if checkpoint_backend is not None:
@@ -473,48 +473,70 @@ class PipelineOrchestrator:
                            NOT here — anything in initial_state enters node context.
             fresh: If True, clear all checkpoints before starting.
         """
+        # V2.1: Validate all configured models before starting
+        if self._model_registry is not None and self.router is not None:
+            self._validate_router_models()
+
         run = PipelineRun(
             pipeline_id=str(uuid4()),
             started_at=datetime.now(timezone.utc).isoformat(),
         )
         t_pipeline_start = time.time()
 
+        if initial_state and any(node.id in initial_state for node in self.sorted_nodes):
+            raise ValueError("initial_state keys must not collide with DAG node IDs")
         if fresh:
             self.checkpoint_backend.clear()
-
         self.state = dict(initial_state) if initial_state else {}
+        if self._verbose:
+            pipeline_name = getattr(self, '_pipeline_name', 'pipeline')
+            print(f"[DagPipe] Starting pipeline: {pipeline_name} ({len(self.sorted_nodes)} nodes)")
         self._initial_state_ref = initial_state or {}
 
-        # Restore checkpoints
+        # Inspect the complete checkpoint graph before restoring any state.
+        # A stale node or missing dependency invalidates downstream results;
+        # conservatively rebuild the checkpoint set before executing any node.
+        overrides = {node.id: self._load_override(node) for node in self.sorted_nodes}
+        cached_nodes = {node.id: self.checkpoint_backend.load(node.id)
+                        for node in self.sorted_nodes}
+        invalid_reason = None
         for node in self.sorted_nodes:
-            # Check for manual override first
-            override = self._load_override(node)
+            cached = cached_nodes[node.id]
+            if cached is None or overrides[node.id] is not None:
+                continue
+            meta = cached.get("_meta", {})
+            stored_hash = meta.get("node_hash") if isinstance(meta, dict) else None
+            if stored_hash is not None and stored_hash != node.source_hash():
+                if self._strict_checkpoint:
+                    raise StaleCheckpointError(
+                        f"Node '{node.id}' source has changed since checkpoint was saved. "
+                        "Run with fresh=True or delete the checkpoint to re-execute."
+                    )
+                invalid_reason = f"Node '{node.id}' checkpoint is stale (source code changed)"
+            if any(cached_nodes[dep] is None and overrides[dep] is None
+                   for dep in node.depends_on):
+                invalid_reason = f"Node '{node.id}' checkpoint has a missing dependency"
+        if invalid_reason:
+            warnings.warn(f"DagPipe: {invalid_reason}. Rebuilding checkpoints.",
+                          UserWarning, stacklevel=2)
+            # Preserve explicit manual overrides on the filesystem, while clearing
+            # ordinary checkpoints so a crash cannot resurrect invalid descendants.
+            if isinstance(self.checkpoint_backend, FilesystemCheckpoint):
+                for node in self.sorted_nodes:
+                    _node_path(node.id, self.checkpoint_backend._dir, ".json").unlink(missing_ok=True)
+            else:
+                self.checkpoint_backend.clear()
+                overrides = {node.id: None for node in self.sorted_nodes}
+            cached_nodes = {node.id: None for node in self.sorted_nodes}
+
+        for node in self.sorted_nodes:
+            override = overrides[node.id]
             if override is not None:
                 self.state[node.id] = override
                 continue
 
-            cached = self.checkpoint_backend.load(node.id)
+            cached = cached_nodes[node.id]
             if cached is not None:
-                # Stale checkpoint detection
-                stored_hash = cached.get("_meta", {}).get("node_hash")
-                if stored_hash is not None:
-                    current_hash = node.source_hash()
-                    if stored_hash != current_hash:
-                        if self._strict_checkpoint:
-                            raise StaleCheckpointError(
-                                f"Node '{node.id}' source has changed since checkpoint was saved. "
-                                f"Run with fresh=True or delete the checkpoint to re-execute."
-                            )
-                        else:
-                            warnings.warn(
-                                f"DagPipe: Node '{node.id}' checkpoint is stale "
-                                f"(source code changed). Re-executing node.",
-                                UserWarning,
-                                stacklevel=2,
-                            )
-                            self.checkpoint_backend.clear()
-                            continue
-
                 # Strip internal metadata before exposing to next nodes
                 clean = {k: v for k, v in cached.items() if k != "_meta"}
                 self.state[node.id] = clean
@@ -585,6 +607,10 @@ class PipelineOrchestrator:
             run.estimated_total_tokens += node_result["tokens"] or 0
             run.estimated_total_cost_usd += node_result["cost"] or 0.0
 
+            if self._verbose:
+                desc = getattr(node, 'description', '') or ''
+                desc_part = f" — {desc}" if desc else ""
+                print(f"[DagPipe] ✓ {node.id}{desc_part} ({node_result['duration']:.1f}s)")
             if self.on_node_complete is not None:
                 self.on_node_complete(node.id, node_result["output"], node_result["duration"])
 
@@ -594,9 +620,21 @@ class PipelineOrchestrator:
         if run.status != "failed":
             run.status = "success"
 
+        if self._verbose:
+            print(f"[DagPipe] Pipeline complete — {run.total_duration_seconds:.1f}s | ${run.estimated_total_cost_usd:.4f}")
+
         # Backward compat: always return the state dict
         # If caller unpacks two values they get (state, run)
         return _PipelineResult(self.state, run)
+
+    def _validate_router_models(self) -> None:
+        """Validate all models configured in the router against live registry."""
+        if hasattr(self.router, '_low_label') and self.router._low_label:
+            self._model_registry.validate_model(self.router._low_label)
+        if hasattr(self.router, '_high_label') and self.router._high_label:
+            self._model_registry.validate_model(self.router._high_label)
+        if hasattr(self.router, '_fallback_label') and self.router._fallback_label:
+            self._model_registry.validate_model(self.router._fallback_label)
 
     # ── Internal helpers ───────────────────────────────────────────────────
 
@@ -799,7 +837,11 @@ class PipelineOrchestrator:
     def _estimate_cost(self, model_label: str | None, tokens: int) -> float:
         if model_label is None or tokens == 0:
             return 0.0
-        rate = self._token_pricing.get(model_label, 0.0)
+        if self._model_registry is not None:
+            pricing = self._model_registry.get_pricing(model_label)
+            rate = pricing.get("input_per_1k", 0.0)
+        else:
+            rate = self._token_pricing.get(model_label, 0.0)
         return (tokens / 1000) * rate
 
 

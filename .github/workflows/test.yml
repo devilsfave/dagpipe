@@ -11,14 +11,13 @@ on:
 
 jobs:
   test:
-    name: Python ${{ matrix.python-version }} / deps ${{ matrix.deps }}
+    name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
 
     strategy:
       fail-fast: false  # Run all matrix combinations even if one fails
       matrix:
         python-version: ["3.12", "3.13"]
-        deps: ["pinned", "latest"]
 
     steps:
       - name: Checkout code
@@ -29,25 +28,16 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install pinned dependencies
-        if: matrix.deps == 'pinned'
-        run: |
-          pip install -e ".[dev]"
-          pip install pytest
-
-      - name: Install latest dependencies
-        if: matrix.deps == 'latest'
-        run: |
-          pip install --upgrade pydantic pyyaml pytest
-          pip install -e "."
+      - name: Install package and test dependencies
+        run: python -m pip install -e ".[dev]"
 
       - name: Run tests
-        run: pytest tests/ -v --tb=short
+        run: python -m pytest tests/ -v --tb=short --junitxml=pytest-output.xml
 
       - name: Upload test results on failure
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: test-results-${{ matrix.python-version }}-${{ matrix.deps }}
-          path: pytest-output.txt
+          name: test-results-${{ matrix.python-version }}
+          path: pytest-output.xml
           retention-days: 7

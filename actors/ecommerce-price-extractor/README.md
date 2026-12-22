@@ -49,7 +49,7 @@ This actor is AEO-native. The `input_schema.json` and `output_schema.json` expos
         "in_stock": true,
         "description": "The best widget on the market."
     },
-    "model": "llama-3.3-70b-versatile",
+    "model": "openai/gpt-oss-120b",
     "attempts": 1
 }
 ```
@@ -65,7 +65,7 @@ No infrastructure. No subscription. **You are only charged ($0.05) if the extrac
 | `url` | string | ✅ | — | Page to scrape |
 | `output_schema` | object | ✅ | — | JSON Schema defining the data to extract |
 | `groq_api_key` | string | ✅ | — | API key (Groq, OpenAI, Together AI, etc.) |
-| `model` | string | ❌ | `llama-3.3-70b-versatile` | Model name |
+| `model` | string | ❌ | `openai/gpt-oss-120b` | Model name |
 | `base_url` | string | ❌ | Groq endpoint | For OpenAI-compatible providers |
 
 ---
@@ -103,7 +103,7 @@ Get a free API key at [console.groq.com](https://console.groq.com/).
         "description": "The best widget on the market.",
         "in_stock": true
     },
-    "model": "llama-3.3-70b-versatile",
+    "model": "openai/gpt-oss-120b",
     "attempts": 1
 }
 ```

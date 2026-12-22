@@ -40,7 +40,7 @@ A developer gets technical precision. A non-developer gets a guide they can actu
 ## 💡 How It Works
 
 1.  **Provide a Description**: Tell the actor what you want your pipeline to do. (e.g., *"Read a tech blog post, extract key points into a JSON schema, use an LLM to translate it to Spanish, and then save it to disk."*)
-2.  **Add Your Groq API Key**: You need a free Groq API key to power the Llama 3 models that will design your pipeline.
+2.  **Add Your Groq API Key**: You need a free Groq API key to power the GPT-OSS models that will design your pipeline.
 3.  **Download Your Code**: The actor mathematically designs the DAG, structures the nodes, and packages everything into a convenient ZIP archive.
 
 ## 📦 What's Included in the Output

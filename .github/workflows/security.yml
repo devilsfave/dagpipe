@@ -19,5 +19,5 @@ jobs:
           python-version: "3.12"
       - name: Install and audit DagPipe dependencies only
         run: |
-          pip install pip-audit pydantic pyyaml
-          pip-audit --strict
+          python -m pip install pip-audit .
+          # The candidate itself is not on PyPI yet. Keep its dependencies installed.\n          python -m pip uninstall -y dagpipe-core\n          pip-audit --strict

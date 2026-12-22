@@ -204,8 +204,8 @@ def runner_writer(context: dict[str, Any], model: Any = None) -> dict[str, Any]:
 
     # Resolve dynamic model names for the prompt (internal use only)
     model_reg = ModelRegistry(groq_api_key=os.environ.get("GROQ_API_KEY"))
-    _low_model = model_reg.validate_model("llama-3.1-8b-instant", provider="groq")
-    _high_model = model_reg.validate_model("llama-3.3-70b-versatile", provider="groq")
+    _low_model = model_reg.validate_model("openai/gpt-oss-20b", provider="groq")
+    _high_model = model_reg.validate_model("openai/gpt-oss-120b", provider="groq")
 
     design = context.get("schema_designer", {})
     yaml_out = context.get("yaml_writer", {})

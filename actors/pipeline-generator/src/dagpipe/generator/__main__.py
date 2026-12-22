@@ -21,7 +21,7 @@ def _make_groq_caller(client: Groq, model: str) -> Any:
 
     Args:
         client: Initialized Groq client.
-        model: Model name (e.g. 'llama-3.1-8b-instant').
+        model: Model name (e.g. 'openai/gpt-oss-20b').
 
     Returns:
         Callable that takes messages and returns response text.
@@ -53,6 +53,8 @@ def main() -> None:
         default="./pipeline.zip",
         help="Output path for the generated zip file (default: ./pipeline.zip).",
     )
+    parser.add_argument("--model", default=os.environ.get("DAGPIPE_GROQ_MODEL", "openai/gpt-oss-120b"),
+                        help="Groq model ID (defaults to DAGPIPE_GROQ_MODEL or the built-in default).")
     args = parser.parse_args()
 
     # Read API key from environment — never hardcoded
@@ -64,8 +66,8 @@ def main() -> None:
 
     client = Groq(api_key=api_key)
 
-    # Use Llama 3.3 70B for generation tasks (needs high quality)
-    llm_fn = _make_groq_caller(client, "llama-3.3-70b-versatile")
+    # Use a configurable Groq model for generation tasks.
+    llm_fn = _make_groq_caller(client, args.model)
 
     print(f"\n{'='*60}")
     print(f"  DagPipe Template Generator")

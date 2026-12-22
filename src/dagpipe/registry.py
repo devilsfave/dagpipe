@@ -17,6 +17,8 @@ from typing import Optional
 from urllib.request import urlopen, Request
 from urllib.error import URLError
 
+from .checkpoints import _atomic_write, _read_json_dict
+
 # ─────────────────────────────────────────────────────────────────────────────
 # HARDCODED FALLBACK — used when offline or before first cache refresh
 # Update these when you manually notice something is wrong, but the registry
@@ -25,9 +27,8 @@ from urllib.error import URLError
 
 _FALLBACK_MODELS = {
     "groq": [
-        "llama-3.3-70b-versatile",
-        "llama-3.1-8b-instant",
-        "meta-llama/llama-4-scout-17b-16e-instruct",
+        "openai/gpt-oss-120b",
+        "openai/gpt-oss-20b",
     ],
     "gemini": [
         "gemini-2.5-flash",
@@ -42,8 +43,8 @@ _FALLBACK_MODELS = {
 }
 
 _FALLBACK_PRICING = {
-    "llama-3.3-70b-versatile": {"input_per_1k": 0.00059, "output_per_1k": 0.00079},
-    "llama-3.1-8b-instant": {"input_per_1k": 0.00005, "output_per_1k": 0.00008},
+    "openai/gpt-oss-120b": {"input_per_1k": 0.00033, "output_per_1k": 0.00071},
+    "openai/gpt-oss-20b": {"input_per_1k": 0.00017, "output_per_1k": 0.00036},
     "gemini-2.5-flash": {"input_per_1k": 0.0, "output_per_1k": 0.0},
     "gemini-2.5-flash-lite": {"input_per_1k": 0.0, "output_per_1k": 0.0},
     "gpt-4o": {"input_per_1k": 0.0025, "output_per_1k": 0.01},
@@ -75,10 +76,10 @@ class ModelRegistry:
 
         # Standalone validation before running
         reg = ModelRegistry(groq_api_key="sk-...")
-        reg.validate_model("llama-3.1-8b-instant", provider="groq")
+        reg.validate_model("openai/gpt-oss-20b", provider="groq")
 
         # Get current pricing for cost tracking
-        price = reg.get_pricing("llama-3.3-70b-versatile")
+        price = reg.get_pricing("openai/gpt-oss-120b")
     """
 
     def __init__(
@@ -114,7 +115,7 @@ class ModelRegistry:
         - In strict=True mode: raises ModelRetiredError with suggested alternatives
 
         Args:
-            model_id: The model string to validate (e.g. "llama-3.1-8b-instant")
+            model_id: The model string to validate (e.g. "openai/gpt-oss-20b")
             provider: Optional provider name ("groq", "gemini", "openai")
                       If None, searches all providers.
 
@@ -156,7 +157,7 @@ class ModelRegistry:
         Falls back to hardcoded values if model not in cache.
 
         Example:
-            pricing = registry.get_pricing("llama-3.3-70b-versatile")
+            pricing = registry.get_pricing("openai/gpt-oss-120b")
             cost = (tokens / 1000) * pricing["input_per_1k"]
         """
         pricing = self._cache.get("pricing", {})
@@ -188,18 +189,10 @@ class ModelRegistry:
     # ── Cache management ────────────────────────────────────────────────────
 
     def _load_cache(self) -> dict:
-        if not self._cache_path.exists():
-            return {}
-        try:
-            return json.loads(self._cache_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            return {}
+        return _read_json_dict(self._cache_path) or {}
 
     def _save_cache(self) -> None:
-        self._cache_path.parent.mkdir(parents=True, exist_ok=True)
-        self._cache_path.write_text(
-            json.dumps(self._cache, indent=2), encoding="utf-8"
-        )
+        _atomic_write(self._cache_path, json.dumps(self._cache, indent=2))
 
     def _is_cache_stale(self) -> bool:
         last = self._cache.get("last_updated")
@@ -248,8 +241,12 @@ class ModelRegistry:
         except Exception as e:
             summary["failed"].append(f"pricing: {e}")
 
-        self._cache["last_updated"] = summary["timestamp"]
-        self._save_cache()
+        if not summary["failed"] and summary["updated"]:
+            self._cache["last_updated"] = summary["timestamp"]
+        try:
+            self._save_cache()
+        except OSError as exc:
+            summary["failed"].append(f"cache: {exc}")
         return summary
 
     def _fetch_groq_models(self) -> list[str]:
@@ -291,6 +288,8 @@ class ModelRegistry:
 
     def _detect_provider(self, model_id: str) -> str:
         """Infer provider from model string."""
+        if model_id.startswith("openai/gpt-oss-"):
+            return "groq"
         if "gemini" in model_id.lower():
             return "gemini"
         if "gpt" in model_id.lower() or model_id.startswith("o1") or model_id.startswith("o3"):
@@ -310,15 +309,15 @@ class ModelRegistry:
         """Find best available alternatives for a retired model.
 
         Heuristic: match by size class
-        e.g. "llama-3.1-8b-instant" retired → prefer other 8b-class models
-        e.g. "llama-3.3-70b-versatile" retired → prefer other 70b-class models
+        e.g. "openai/gpt-oss-20b" retired → prefer other 8b-class models
+        e.g. "openai/gpt-oss-120b" retired → prefer other 70b-class models
         """
         if not available:
             return []
 
         # Extract size hint from retired model name
         size_hint = None
-        for size in ["8b", "70b", "7b", "13b", "34b", "scout", "maverick", "flash", "pro"]:
+        for size in ["120b", "20b", "8b", "70b", "7b", "13b", "34b", "scout", "maverick", "flash", "pro"]:
             if size in retired_model.lower():
                 size_hint = size
                 break

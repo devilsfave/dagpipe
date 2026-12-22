@@ -37,9 +37,9 @@
         "model": {
             "title": "Model name",
             "type": "string",
-            "description": "Model to use for extraction. Defaults to llama-3.3-70b-versatile (Groq free tier).",
+            "description": "Model to use for extraction. Defaults to openai/gpt-oss-120b (Groq free tier).",
             "editor": "textfield",
-            "default": "llama-3.3-70b-versatile"
+            "default": "openai/gpt-oss-120b"
         },
         "base_url": {
             "title": "API Base URL",
