@@ -31,9 +31,9 @@
 > found a **41–86.7% failure rate** across 7 state-of-the-art open-source systems.
 > The root cause: cascading error propagation, where one failed node corrupts all downstream nodes.
 >
-> **DagPipe makes cascade failure structurally impossible.**
+> **DagPipe reduces repeated work through node-level checkpoints.**
 
-Every node's output is independently validated and checkpointed before the next node executes. A failure at node 4 cannot corrupt nodes 1, 2, or 3. Delete nothing. Just re-run. DagPipe resumes exactly where it stopped, automatically.
+DagPipe checkpoints successful node outputs before the next node executes. With unchanged inputs and valid checkpoints, a restart can restore nodes that completed before the failure. External side effects may be repeated if a node is interrupted before its checkpoint is saved.
 
 ```
 Pipeline: research → outline → draft → edit → publish
@@ -263,7 +263,38 @@ orchestrator = PipelineOrchestrator(
 result = orchestrator.run(initial_state={"topic": "AI in African fintech"})
 ```
 
-**Crash mid-run?** Delete nothing. Just re-run. DagPipe reads the checkpoints and skips completed nodes automatically.
+**Crash mid-run?** Re-run with the same inputs and checkpoint directory. DagPipe skips nodes with valid, saved checkpoints. A node that performed an external action but did not save its result may execute again.
+
+### External writes and the checkpoint boundary
+
+A checkpoint is a record of a node output, not an atomic transaction with an external system. For example, if a node posts an invoice to a ledger and the process exits before saving the checkpoint, resuming can post the same invoice again. Retrying an exception can also repeat side effects. Use a stable business operation key (not a pipeline run ID) and atomic deduplication in the destination system. Handle conflicting payloads for a reused key explicitly; merely storing a key in a DagPipe checkpoint cannot close the gap.
+
+An offline regression experiment at [tests/test_invoice_recovery.py](tests/test_invoice_recovery.py) exercises the public `PipelineOrchestrator.run()` API with a mocked invoice extractor, a local SQLite fake ledger and real filesystem checkpoints. A final node reconciles the posted result against the expected invoice ID and amount. Separate worker processes exit abruptly using `os._exit` before the ledger write, after its transaction commits but before checkpoint save, or immediately after checkpoint save. Recovery starts a new process with the same ledger and checkpoint directory; the scratch baseline calls `run(fresh=True)`.
+
+Reproduce from a source checkout after installing the development dependencies:
+
+```bash
+python -m pytest -q -s tests/test_invoice_recovery.py
+```
+
+Measured on Python 3.12 against commit `7069ce30540e777f3e53167601269e01f3120f75` (source version 0.2.4):
+
+| Failure point | Recovery | Attempted | Accepted | Duplicate attempts | Replayed nodes | Output correct | Ledger correct |
+|---|---|---:|---:|---:|---|---|---|
+| None | Uninterrupted | 1 | 1 | 0 | None | Yes | Yes |
+| Before write | Scratch | 1 | 1 | 0 | extract, post | Yes | Yes |
+| Before write | Resume | 1 | 1 | 0 | post | Yes | Yes |
+| Before write | Resume + operation key | 1 | 1 | 0 | post | Yes | Yes |
+| After write, before checkpoint | Scratch | 2 | 2 | 1 | extract, post | Yes | No |
+| After write, before checkpoint | Resume | 2 | 2 | 1 | post | Yes | No |
+| After write, before checkpoint | Resume + operation key | 2 | 1 | 1 | post | Yes | Yes |
+| After checkpoint | Scratch | 2 | 2 | 1 | extract, post | Yes | No |
+| After checkpoint | Resume | 1 | 1 | 0 | None | Yes | Yes |
+| After checkpoint | Resume + operation key | 1 | 1 | 0 | None | Yes | Yes |
+
+Attempts and accepted writes are cumulative across both processes. Duplicate attempts count repeated posts for the same synthetic invoice, whether accepted or rejected. Replayed nodes executed both before and after interruption; a node run for the first time after recovery is not a replay. Output correctness compares the complete recovered state to the uninterrupted run, while ledger correctness requires exactly one accepted invoice with the expected amount. This distinction matters: every recovered pipeline output matched the baseline, even when the ledger contained a duplicate.
+
+In this fixture, destination-side uniqueness prevents the duplicate effect, not the duplicate attempt. This is one invoice, one interruption, one sequential workflow, fixed mocked model output and a local database; it does not measure provider reliability, concurrent writes, power loss, network ambiguity, or exactly-once guarantees for arbitrary side effects.
 
 ---
 
@@ -322,7 +353,7 @@ nodes = [DAGNode(id="step_a", fn_name="fn_a", complexity=0.3)]
 ```
 
 ### `dagpipe.checkpoints`: Crash Recovery
-Saves node output to disk after every successful execution. On resume, completed nodes are skipped entirely.
+Saves node output to disk after successful execution. On resume, nodes with valid saved checkpoints are skipped. This does not make external writes transactional with checkpoint storage (see [external writes and the checkpoint boundary](#external-writes-and-the-checkpoint-boundary)).
 
 > **New in v0.2.0:** the `CheckpointStorage` Protocol, allowing you to swap the default filesystem backend for Redis, S3, or any custom store:
 
@@ -550,7 +581,7 @@ LangGraph has checkpointing, but it is tightly coupled to their `TypedDict` stat
 
 **Why not just wrap my pipeline in a try/except and restart manually?**
 
-A `try/except` tells you something failed. It does not save the work that succeeded before the crash. DagPipe checkpoints the output of every completed node before moving to the next one. When you restart, completed nodes are skipped automatically. You only pay to re-run the node that actually failed.
+A `try/except` tells you something failed. It does not save the work that succeeded before the crash. DagPipe checkpoints the output of every completed node before moving to the next one. When you restart, completed nodes are skipped automatically. Only nodes without usable checkpoints execute again, and external side effects may be repeated.
 
 **How is DagPipe's checkpointing different from LangGraph's?**
 
